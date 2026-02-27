@@ -1,0 +1,9 @@
+[dotenv@17.2.3] injecting env (7) from .env -- tip: ⚙️  enable debug logging with { debug: true }
+Server running on 5000
+DB Error: Error: querySrv ENOTFOUND _mongodb._tcp.cluster0.qzxrmy.mongodb.net
+    at QueryReqWrap.onresolve [as oncomplete] (node:internal/dns/promises:291:17) {
+  errno: undefined,
+  code: 'ENOTFOUND',
+  syscall: 'querySrv',
+  hostname: '_mongodb._tcp.cluster0.qzxrmy.mongodb.net'
+}
