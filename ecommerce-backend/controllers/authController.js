@@ -1,6 +1,13 @@
 const User = require("../models/User");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+const crypto = require("crypto");
+const { OAuth2Client } = require("google-auth-library");
+
+const googleClient = new OAuth2Client();
+
+const signToken = (user) =>
+  jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, { expiresIn: "7d" });
 
 exports.registerUser = async (req, res) => {
   try {
@@ -38,11 +45,7 @@ exports.loginUser = async (req, res) => {
     const isMatch = await bcrypt.compare(password, user.password);
     if (!isMatch) return res.status(400).json({ msg: "Invalid credentials" });
 
-    const token = jwt.sign(
-      { id: user._id, role: user.role },
-      process.env.JWT_SECRET,
-      { expiresIn: "7d" }
-    );
+    const token = signToken(user);
 
     res.json({
       msg: "Login Success",
@@ -52,6 +55,69 @@ exports.loginUser = async (req, res) => {
 
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+};
+
+exports.googleLoginUser = async (req, res) => {
+  try {
+    const { idToken } = req.body;
+    if (!idToken) {
+      return res.status(400).json({ msg: "Google ID token is required" });
+    }
+
+    const verifyPayload = { idToken };
+    if (process.env.GOOGLE_CLIENT_ID) {
+      verifyPayload.audience = process.env.GOOGLE_CLIENT_ID;
+    }
+
+    const ticket = await googleClient.verifyIdToken(verifyPayload);
+    const payload = ticket.getPayload();
+    if (!payload || !payload.email || !payload.sub) {
+      return res.status(400).json({ msg: "Invalid Google account payload" });
+    }
+
+    const email = String(payload.email).toLowerCase().trim();
+    let user = await User.findOne({ email });
+
+    if (user && user.role !== "user") {
+      return res.status(403).json({ msg: "Google login is allowed only for user accounts." });
+    }
+
+    if (!user) {
+      const randomPassword = crypto.randomBytes(32).toString("hex");
+      const hashPassword = await bcrypt.hash(randomPassword, 10);
+      user = new User({
+        name: payload.name || email.split("@")[0],
+        email,
+        password: hashPassword,
+        role: "user",
+        googleId: payload.sub,
+        authProvider: "google",
+      });
+      await user.save();
+    } else {
+      let hasChanges = false;
+      if (!user.googleId) {
+        user.googleId = payload.sub;
+        hasChanges = true;
+      }
+      if (user.authProvider !== "google") {
+        user.authProvider = "google";
+        hasChanges = true;
+      }
+      if (hasChanges) {
+        await user.save();
+      }
+    }
+
+    const token = signToken(user);
+    return res.json({
+      msg: "Google login success",
+      token,
+      user,
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || "Google login failed" });
   }
 };
 

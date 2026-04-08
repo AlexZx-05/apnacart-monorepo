@@ -4,6 +4,7 @@ const auth = require("../middleware/authMiddleware");
 const admin = require("../middleware/adminMiddleware");
 const Order = require("../models/Order");
 const User = require("../models/User");
+const DeliveryBoy = require("../models/DeliveryBoy");
 const Razorpay = require("razorpay");
 
 const razorpay = new Razorpay({
@@ -18,7 +19,7 @@ router.get("/orders", auth, admin, async (req, res) => {
   try {
     const orders = await Order.find()
       .populate("user", "name email")
-      .populate("assignedDeliveryBoy", "name email")
+      .populate({ path: "assignedDeliveryBoy", model: "DeliveryBoy", select: "name email phone" })
       .populate("items.product")
       .populate("address");
 
@@ -34,8 +35,41 @@ router.get("/orders", auth, admin, async (req, res) => {
 // ==============================
 router.get("/delivery-boys", auth, admin, async (req, res) => {
   try {
-    const users = await User.find({ role: "delivery" }).select("name email role");
-    res.json(users);
+    const deliveryBoys = await DeliveryBoy.find({ isActive: { $ne: false } })
+      .select("name email phone isActive createdAt")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    // Backward-compatible fallback for projects that stored delivery users in User collection.
+    const legacyUsers = await User.find({ role: "delivery" })
+      .select("name email createdAt")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const normalized = [
+      ...deliveryBoys.map((u) => ({
+        _id: String(u._id),
+        name: u.name || "Delivery Partner",
+        email: u.email || "",
+        phone: u.phone || "",
+        source: "delivery_boy",
+      })),
+      ...legacyUsers.map((u) => ({
+        _id: String(u._id),
+        name: u.name || "Delivery Partner",
+        email: u.email || "",
+        phone: "",
+        source: "legacy_user",
+      })),
+    ];
+
+    const dedupByKey = new Map();
+    for (const item of normalized) {
+      const key = (item.email || "").trim().toLowerCase() || `${item.source}:${item._id}`;
+      if (!dedupByKey.has(key)) dedupByKey.set(key, item);
+    }
+
+    res.json(Array.from(dedupByKey.values()));
   } catch (err) {
     console.error(err);
     res.status(500).json({ msg: "Failed to fetch delivery users" });
@@ -72,7 +106,18 @@ router.put("/order/status/:id", auth, admin, async (req, res) => {
 // ==============================
 router.put("/order/assign/:id", auth, admin, async (req, res) => {
   try {
-    const { deliveryBoyId } = req.body;
+    const { deliveryBoyId, source } = req.body;
+    if (!deliveryBoyId) return res.status(400).json({ msg: "deliveryBoyId is required" });
+
+    // Prefer DeliveryBoy IDs; fallback for legacy User(role=delivery) entries.
+    const fromDeliveryBoy =
+      source === "delivery_boy" || source == null ? await DeliveryBoy.findById(deliveryBoyId) : null;
+    const fromLegacyUser =
+      source === "legacy_user" ? await User.findOne({ _id: deliveryBoyId, role: "delivery" }) : null;
+
+    if (!fromDeliveryBoy && !fromLegacyUser) {
+      return res.status(404).json({ msg: "Delivery partner not found" });
+    }
 
     const order = await Order.findById(req.params.id);
     if (!order) return res.status(404).json({ msg: "Order not found" });

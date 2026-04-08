@@ -12,6 +12,7 @@ import 'package:ecommerce_user_app/main.dart';
 void main() {
   testWidgets('User app renders auth screen', (WidgetTester tester) async {
     await tester.pumpWidget(const UserApp());
-    expect(find.text('Welcome Back'), findsOneWidget);
+    expect(find.text('ApnaCart'), findsOneWidget);
+    expect(find.text('User Login'), findsOneWidget);
   });
 }

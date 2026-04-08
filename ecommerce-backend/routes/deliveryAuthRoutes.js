@@ -52,4 +52,28 @@ router.post("/login", async (req, res) => {
   });
 });
 
+// DEV ONLY: reset delivery password by email
+router.post("/dev/reset-password", async (req, res) => {
+  try {
+    if (process.env.NODE_ENV === "production") {
+      return res.status(403).json({ msg: "Not allowed in production" });
+    }
+
+    const { email, newPassword } = req.body;
+    if (!email || !newPassword || newPassword.length < 6) {
+      return res.status(400).json({ msg: "Email and valid newPassword are required" });
+    }
+
+    const user = await DeliveryBoy.findOne({ email });
+    if (!user) return res.status(404).json({ msg: "Delivery Boy Not Found" });
+
+    user.password = await bcrypt.hash(newPassword, 10);
+    await user.save();
+
+    return res.json({ msg: "Delivery password reset successful" });
+  } catch (err) {
+    return res.status(500).json({ msg: err.message || "Reset failed" });
+  }
+});
+
 module.exports = router;

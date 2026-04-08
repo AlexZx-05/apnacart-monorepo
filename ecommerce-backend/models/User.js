@@ -20,6 +20,18 @@ const userSchema = new mongoose.Schema(
       required: true
     },
 
+    googleId: {
+      type: String,
+      unique: true,
+      sparse: true
+    },
+
+    authProvider: {
+      type: String,
+      enum: ["local", "google"],
+      default: "local"
+    },
+
     role: {
       type: String,
       enum: ["user", "delivery", "admin"],
